@@ -127,14 +127,18 @@ pub fn serve<R: Runtime>(
 }
 
 fn response(status: u16, mime: &str, body: Vec<u8>) -> Response<Vec<u8>> {
+    // WebKit blocks its PDF viewer in a sandboxed frame. Keep web scripts
+    // and subresources blocked, and use this policy only for verified PDFs.
+    let policy = if mime == "application/pdf" {
+        "default-src 'none'; base-uri 'none'; form-action 'none'"
+    } else {
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+    };
     Response::builder()
         .status(status)
         .header("Content-Type", mime)
         .header("X-Content-Type-Options", "nosniff")
-        .header(
-            "Content-Security-Policy",
-            "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-        )
+        .header("Content-Security-Policy", policy)
         .header("Cache-Control", "no-store")
         .header("Referrer-Policy", "no-referrer")
         .body(body)
@@ -199,6 +203,16 @@ fn respond(
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err("asset is not a regular file".into());
+    }
+    if mime == "application/pdf" {
+        if grant.directory {
+            return Err("a PDF requires a direct file grant".into());
+        }
+        let mut signature = [0; super::PDF_SIGNATURE.len()];
+        file.read_exact(&mut signature).map_err(|e| e.to_string())?;
+        if &signature != super::PDF_SIGNATURE {
+            return Err("invalid PDF header".into());
+        }
     }
     let size = meta.len();
     let range = request
@@ -429,6 +443,44 @@ mod tests {
             .contains("sandbox"));
         grants.revoke_owner("main");
         assert!(respond(&grants, "main", &request(&image, &token)).is_err());
+    }
+
+    #[test]
+    fn pdf_preview_requires_a_direct_grant_and_pdf_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("document.pdf");
+        let pdf = b"%PDF-1.4\n%%EOF\n";
+        std::fs::write(&path, pdf).unwrap();
+        let grants = AssetGrants::default();
+        let grant = |path: &Path| {
+            grants
+                .grant(
+                    "main".into(),
+                    &super::super::to_canon(path),
+                    WorkspaceEnv::Local,
+                    0,
+                )
+                .unwrap()
+        };
+        assert!(respond(&grants, "main", &request(&path, &grant(dir.path()))).is_err());
+        let token = grant(&path);
+        let mut request = request(&path, &token);
+        let result = respond(&grants, "main", &request).unwrap();
+        assert_eq!(result.body(), pdf);
+        assert_eq!(result.headers()["Content-Type"], "application/pdf");
+        assert_eq!(result.headers()["X-Content-Type-Options"], "nosniff");
+        assert_eq!(
+            result.headers()["Content-Security-Policy"],
+            "default-src 'none'; base-uri 'none'; form-action 'none'"
+        );
+        request
+            .headers_mut()
+            .insert("Range", "bytes=5-7".parse().unwrap());
+        let result = respond(&grants, "main", &request).unwrap();
+        assert_eq!(result.status(), 206);
+        assert_eq!(result.body(), b"1.4");
+        std::fs::write(&path, "<script>not a PDF</script>").unwrap();
+        assert!(respond(&grants, "main", &request).is_err());
     }
 
     #[test]

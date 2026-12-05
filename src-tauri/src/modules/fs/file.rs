@@ -114,6 +114,13 @@ fn read_file_sync(p: &Path, force: bool) -> Result<ReadResult, String> {
         return Ok(ReadResult::TooLarge { size, limit });
     }
 
+    if p.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+        && bytes.starts_with(super::PDF_SIGNATURE)
+    {
+        return Ok(ReadResult::Binary { size });
+    }
+
     // Null-byte sniff on the first chunk. Not perfect (misses UTF-16 BOM
     // cases) but catches the common "this is a PNG" mistake cheaply.
     let sniff_len = bytes.len().min(BINARY_SNIFF_BYTES);
@@ -489,6 +496,18 @@ mod tests {
             }
             _ => panic!("expected text"),
         }
+    }
+
+    #[test]
+    fn read_file_detects_ascii_pdf_as_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("document.PDF");
+        let bytes = b"%PDF-1.4\n%%EOF\n";
+        std::fs::write(&path, bytes).unwrap();
+        assert!(matches!(
+            read_file_sync(&path, false).unwrap(),
+            ReadResult::Binary { size } if size == bytes.len() as u64
+        ));
     }
 
     #[test]

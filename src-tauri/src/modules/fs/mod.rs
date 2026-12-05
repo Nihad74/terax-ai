@@ -19,6 +19,8 @@ use std::path::Path;
 
 use crate::modules::workspace::WorkspaceEnv;
 
+const PDF_SIGNATURE: &[u8; 5] = b"%PDF-";
+
 /// Runs blocking filesystem work off the async workers and the main thread.
 /// Tauri runs a non-async command inline in the IPC handler (the main thread on
 /// macOS) and the async runtime has two workers, so every command that touches
