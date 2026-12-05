@@ -7,9 +7,11 @@ import {
   type UIMessage,
 } from "ai";
 import {
+  chatGptPlanSlug,
   DEFAULT_MODEL_ID,
   endpointIdFromCompatModel,
   getModelContextLimit,
+  isChatGptPlanModelId,
   isCompatModelId,
   LMSTUDIO_DEFAULT_BASE_URL,
   MAX_AGENT_STEPS,
@@ -22,7 +24,9 @@ import {
   type CustomEndpoint,
   type ProviderId,
 } from "../config";
+import { chatGptPlanClientForModel, useChatGptPlanLimits } from "../store/chatGptPlanUsage";
 import { buildTools, type ToolContext } from "../tools/tools";
+import { createChatGptPlanModel } from "./chatGptPlanModel";
 import { compactModelMessagesDetailed } from "./compact";
 import type { ProviderKeys, CustomEndpointKeys } from "./keyring";
 import { prepareAgentPrompt } from "./prompt";
@@ -69,6 +73,7 @@ export type BuildModelOptions = {
   mlxBaseURL?: string;
   ollamaBaseURL?: string;
   openaiCompatibleBaseURL?: string;
+  chatGptClientId?: string | null;
 };
 
 const modelCache = new Map<string, LanguageModel>();
@@ -80,6 +85,19 @@ export async function buildLanguageModel(
   options: BuildModelOptions = {},
   customEndpointKey?: string | null,
 ): Promise<LanguageModel> {
+  if (provider === "chatgpt-plan") {
+    if (!isChatGptPlanModelId(resolvedModelId)) {
+      throw new Error("Select a model from the ChatGPT plan catalog.");
+    }
+    const clientId = options.chatGptClientId;
+    if (!clientId || clientId !== chatGptPlanClientForModel(resolvedModelId)) {
+      throw new Error("Select an available model for the connected ChatGPT account.");
+    }
+    return createChatGptPlanModel(chatGptPlanSlug(resolvedModelId), clientId, {
+      isLimited: () => useChatGptPlanLimits.getState().limited.has(clientId),
+      onUsageLimit: () => useChatGptPlanLimits.getState().setLimited(clientId, true),
+    });
+  }
   if (providerNeedsKey(provider) && !keys[provider]) {
     throw new Error(
       `No API key configured for ${provider}. Open Settings → AI to add one.`,
@@ -228,6 +246,7 @@ export type LocalProviderConfig = {
   openrouterModelId?: string;
   customEndpoints?: readonly CustomEndpoint[];
   customEndpointKeys?: CustomEndpointKeys;
+  chatGptClientId?: string | null;
 };
 
 export function buildConfiguredLanguageModel(
@@ -295,6 +314,7 @@ export function buildConfiguredLanguageModel(
     mlxBaseURL: local.mlxBaseURL,
     ollamaBaseURL: local.ollamaBaseURL,
     openaiCompatibleBaseURL: local.openaiCompatibleBaseURL,
+    chatGptClientId: local.chatGptClientId,
   });
 }
 
@@ -335,6 +355,7 @@ export type AgentUsageDelta = AgentUsage & {
 export type RunAgentOptions = {
   keys: ProviderKeys;
   modelId?: string;
+  chatGptClientId?: string | null;
   customInstructions?: string;
   agentPersona?: { name: string; instructions: string } | null;
   toolContext: ToolContext;
@@ -363,6 +384,7 @@ export type RunAgentOptions = {
 export async function runAgentStream(opts: RunAgentOptions) {
   const modelId = opts.modelId ?? DEFAULT_MODEL_ID;
   const model = await buildConfiguredLanguageModel(modelId, opts.keys, {
+    chatGptClientId: opts.chatGptClientId,
     lmstudioBaseURL: opts.lmstudioBaseURL,
     lmstudioModelId: opts.lmstudioModelId,
     mlxBaseURL: opts.mlxBaseURL,
@@ -419,7 +441,8 @@ export async function runAgentStream(opts: RunAgentOptions) {
     system: prompt.system,
     messages: prompt.messages,
     allowSystemInMessages: false,
-    tools: buildTools(opts.toolContext),
+    tools: buildTools(opts.toolContext, provider === "chatgpt-plan" ? model : undefined),
+    ...(provider === "chatgpt-plan" ? { maxRetries: 0 } : {}),
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
     abortSignal: opts.abortSignal,
     onStepFinish: (step) => {

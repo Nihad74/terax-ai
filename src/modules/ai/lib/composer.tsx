@@ -6,9 +6,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { isChatGptPlanModelId } from "../config";
 import { useWhisperRecording } from "../hooks/useWhisperRecording";
 import { expandSnippetTokens, type Snippet } from "../lib/snippets";
 import { tryRunSlashCommand, type SlashCommandMeta } from "./slashCommands";
+import { useChatGptPlanStore } from "../store/chatGptPlanStore";
+import { chatGptPlanClientForModel, useChatGptPlanLimits } from "../store/chatGptPlanUsage";
 import { getChat, useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
 import { currentWorkspaceEnv } from "@/modules/workspace";
@@ -73,6 +76,10 @@ type ProviderProps = {
 export function AiComposerProvider({ children }: ProviderProps) {
   const sessionId = useChatStore((s) => s.activeSessionId);
   const status = useChatStore((s) => s.agentMeta.status);
+  const modelId = useChatStore((s) => s.selectedModelId);
+  const planClientId = useChatGptPlanStore((state) => chatGptPlanClientForModel(modelId, state));
+  const planLimited = useChatGptPlanLimits((s) => !!planClientId && s.limited.has(planClientId));
+  const modelUnavailable = isChatGptPlanModelId(modelId) && (!planClientId || planLimited);
   const isBusy = status === "thinking" || status === "streaming";
 
   const [value, setValue] = useState("");
@@ -216,7 +223,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
   };
 
   const submit = () => {
-    if (isBusy) return;
+    if (isBusy || modelUnavailable) return;
     const trimmed = value.trim();
     if (
       !trimmed &&
@@ -329,6 +336,7 @@ export function AiComposerProvider({ children }: ProviderProps) {
 
   const canSend =
     !isBusy &&
+    !modelUnavailable &&
     (value.trim().length > 0 ||
       files.length > 0 ||
       pickedSnippets.length > 0 ||

@@ -3,10 +3,11 @@ import {
   type ChatTransport,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
-import { getModel, providerNeedsKey, type ModelId } from "../config";
+import { getModel, isChatGptPlanModelId, providerNeedsKey, type ModelId } from "../config";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { BUILTIN_AGENTS } from "../lib/agents";
 import { useAgentsStore } from "./agentsStore";
+import { chatGptPlanClientForModel, useChatGptPlanLimits } from "./chatGptPlanUsage";
 import { usePlanStore } from "./planStore";
 import { createContextAwareTransport } from "../lib/transport";
 import type { ToolContext } from "../tools/tools";
@@ -41,6 +42,7 @@ function makeChat(sessionId: string): Chat<UIMessage> {
     getKeys: () => useChatStore.getState().apiKeys,
     toolContext,
     getModelId: () => useChatStore.getState().selectedModelId,
+    getChatGptClientId: chatGptPlanClientForModel,
     getCustomInstructions: () =>
       usePreferencesStore.getState().customInstructions,
     getAgentPersona: () => {
@@ -132,11 +134,15 @@ export async function sendMessage(text: string): Promise<boolean> {
   const state = useChatStore.getState();
   const sessionId = state.activeSessionId;
   if (!sessionId) return false;
-  if (
+  if (isChatGptPlanModelId(state.selectedModelId)) {
+    const clientId = chatGptPlanClientForModel(state.selectedModelId);
+    if (!clientId || useChatGptPlanLimits.getState().limited.has(clientId)) return false;
+  } else if (
     providerNeedsKey(getModel(state.selectedModelId as ModelId).provider) &&
     !getActiveProviderKey()
-  )
+  ) {
     return false;
+  }
   const c = getOrCreateChat(sessionId);
   await c.sendMessage({ text });
   return true;

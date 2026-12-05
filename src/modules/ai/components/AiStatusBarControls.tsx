@@ -43,9 +43,12 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useMemo, useRef, useState } from "react";
 import {
+  chatGptPlanSlug,
   compatModelIdForEndpoint,
+  getChatGptPlanModelInfo,
   getCompatModelInfo,
   getModel,
+  isChatGptPlanModelId,
   isCompatModelId,
   MODELS,
   providerNeedsKey,
@@ -59,10 +62,12 @@ import {
 import { ACCEPTED_FILES, useComposer } from "../lib/composer";
 import { toggleFavoriteModel } from "../lib/modelPrefs";
 import { useChatStore } from "../store/chatStore";
+import { useChatGptPlanStore } from "../store/chatGptPlanStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 
 const PROVIDER_ICON = {
   openai: ChatGptIcon,
+  "chatgpt-plan": ChatGptIcon,
   anthropic: ClaudeIcon,
   google: GoogleGeminiIcon,
   xai: Grok02Icon,
@@ -217,21 +222,25 @@ function ModelDropdown() {
   const favoriteIds = usePreferencesStore((s) => s.favoriteModelIds);
   const recentIds = usePreferencesStore((s) => s.recentModelIds);
   const customEndpoints = usePreferencesStore((s) => s.customEndpoints);
-  const current = isCompatModelId(selected)
-    ? getCompatModelInfo(selected, customEndpoints)
-    : getModel(selected as ModelId);
+  const planClientId = useChatGptPlanStore((s) => s.activeClientId);
+  const planModels = useChatGptPlanStore((s) => s.models);
+  const selectedPlanSlug = isChatGptPlanModelId(selected) ? chatGptPlanSlug(selected) : null;
+  const selectedPlanModel = planModels.find(({ slug }) => slug === selectedPlanSlug);
+  const current = selectedPlanModel
+    ? getChatGptPlanModelInfo(selectedPlanModel.slug, selectedPlanModel.displayName)
+    : isCompatModelId(selected)
+      ? getCompatModelInfo(selected, customEndpoints)
+      : getModel(selected as ModelId);
   const [search, setSearch] = useState("");
   const [activeProvider, setActiveProvider] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("all");
   const inputRef = useRef<HTMLInputElement>(null);
-  const currentProviderHasKey = isCompatModelId(selected)
-    ? true
-    : providerNeedsKey(current.provider)
-      ? !!apiKeys[current.provider]
-      : true;
+  const currentProviderHasKey = current.provider === "chatgpt-plan"
+    ? !!selectedPlanModel
+    : !providerNeedsKey(current.provider) || !!apiKeys[current.provider];
 
   const hasKeyFor = (id: ProviderId) =>
-    providerNeedsKey(id) ? !!apiKeys[id] : true;
+    id === "chatgpt-plan" ? !!planClientId : !providerNeedsKey(id) || !!apiKeys[id];
 
   const epModelInfos = useMemo(() => {
     return customEndpoints.map((ep) =>
@@ -248,11 +257,15 @@ function ModelDropdown() {
     }
     return { configured, unconfigured };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiKeys]);
+  }, [apiKeys, planClientId]);
 
   const allModels = useMemo(
-    () => [...MODELS, ...epModelInfos],
-    [epModelInfos],
+    () => [
+      ...MODELS,
+      ...planModels.map(({ slug, displayName }) => getChatGptPlanModelInfo(slug, displayName)),
+      ...epModelInfos,
+    ],
+    [epModelInfos, planModels],
   );
 
   const COMPAT_PROVIDER_ID = "__compat__";
@@ -303,7 +316,9 @@ function ModelDropdown() {
           title={
             currentProviderHasKey
               ? `Model: ${current.label}`
-              : `${current.label} — no key configured`
+              : current.provider === "chatgpt-plan"
+                ? `${current.label} · model unavailable for this account`
+                : `${current.label} · no key configured`
           }
         >
           {current.label}
@@ -414,7 +429,8 @@ function ModelDropdown() {
             ) : null}
             {activeProvider !== null &&
             activeProvider !== COMPAT_PROVIDER_ID &&
-            !hasKeyFor(activeProvider as ProviderId) ? (
+            (!hasKeyFor(activeProvider as ProviderId) ||
+              (activeProvider === "chatgpt-plan" && planModels.length === 0)) ? (
               <ProviderConfigureCTA providerId={activeProvider as ProviderId} />
             ) : null}
             {filtered.length === 0 ? (
@@ -548,7 +564,9 @@ function ProviderConfigureCTA({ providerId }: { providerId: ProviderId }) {
     >
       <HugeiconsIcon icon={Settings01Icon} size={13} strokeWidth={1.75} />
       <span className="flex-1 truncate">
-        Configure {p.label} to use these models.
+        {providerId === "chatgpt-plan"
+          ? "Manage your ChatGPT connection in Settings."
+          : `Configure ${p.label} to use these models.`}
       </span>
       <span className="shrink-0 text-[10px] underline-offset-2 group-hover:underline">
         Open
@@ -627,7 +645,7 @@ function ModelRow({
         </span>
       </div>
 
-      <CapabilityBars caps={model.capabilities} />
+      {model.provider !== "chatgpt-plan" && <CapabilityBars caps={model.capabilities} />}
 
       {selected ? (
         <HugeiconsIcon

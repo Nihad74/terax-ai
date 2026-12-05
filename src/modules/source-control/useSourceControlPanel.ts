@@ -6,7 +6,10 @@ import {
   type GitStatusSnapshot,
 } from "@/modules/git";
 import { useChatStore } from "@/modules/ai/store/chatStore";
+import { useChatGptPlanStore } from "@/modules/ai/store/chatGptPlanStore";
+import { chatGptPlanClientForModel, useChatGptPlanLimits } from "@/modules/ai/store/chatGptPlanUsage";
 import {
+  isChatGptPlanModelId,
   modelSupportsTemperature,
   providerNeedsKey,
   resolveModel,
@@ -372,6 +375,8 @@ export function useSourceControlPanel(
 ): SourceControlPanelState {
   const selectedModelId = useChatStore((state) => state.selectedModelId);
   const agentStatus = useChatStore((state) => state.agentMeta.status);
+  const chatGptClientId = useChatGptPlanStore((state) => chatGptPlanClientForModel(selectedModelId, state));
+  const planLimited = useChatGptPlanLimits((s) => !!chatGptClientId && s.limited.has(chatGptClientId));
   const hasApiKeyForSelected = useChatStore((state) => {
     const model = resolveModel(state.selectedModelId);
     return !providerNeedsKey(model.provider) || !!state.apiKeys[model.provider];
@@ -477,6 +482,9 @@ export function useSourceControlPanel(
     if (stagedEntries.length === 0) {
       return "Stage changes to generate a commit message";
     }
+    if (isChatGptPlanModelId(selectedModel.id) && (!chatGptClientId || planLimited)) {
+      return "Check the selected ChatGPT plan model and usage before generating a commit message";
+    }
     if (!hasApiKeyForSelected) {
       return "Connect an AI provider to generate commit messages";
     }
@@ -500,6 +508,8 @@ export function useSourceControlPanel(
     }
     return null;
   }, [
+    chatGptClientId,
+    planLimited,
     hasApiKeyForSelected,
     lmstudioModelId,
     mlxModelId,
@@ -869,7 +879,7 @@ export function useSourceControlPanel(
     setActionMessage(null);
     setActionError(null);
     try {
-      const [{ buildConfiguredLanguageModel }, { generateText }, diff] =
+      const [{ buildConfiguredLanguageModel }, { generateText, streamText }, diff] =
         await Promise.all([
           import("@/modules/ai/lib/agent"),
           import("ai"),
@@ -891,25 +901,29 @@ export function useSourceControlPanel(
           openaiCompatibleBaseURL,
           openaiCompatibleModelId,
           openrouterModelId,
+          chatGptClientId,
         },
       );
-      const result = await generateText({
+      const generate = isChatGptPlanModelId(selectedModelId) ? streamText : generateText;
+      const result = await generate({
         model,
         system: COMMIT_MESSAGE_SYSTEM_PROMPT,
         prompt: buildCommitMessagePrompt(stagedEntries, diffText, truncated),
         maxOutputTokens: COMMIT_MESSAGE_MAX_OUTPUT_TOKENS,
         ...(selectedModelSupportsTemperature ? { temperature: 0.2 } : {}),
+        ...(generate === streamText ? { maxRetries: 0 } : {}),
       });
-      let message = cleanCommitMessage(result.text);
+      let message = cleanCommitMessage(await result.text);
       if (!isValidCommitMessage(message)) {
-        const repair = await generateText({
+        const repair = await generate({
           model,
           system: COMMIT_MESSAGE_SYSTEM_PROMPT,
           prompt: buildRepairCommitMessagePrompt(message, stagedEntries),
           maxOutputTokens: COMMIT_MESSAGE_MAX_OUTPUT_TOKENS,
           ...(selectedModelSupportsTemperature ? { temperature: 0 } : {}),
+          ...(generate === streamText ? { maxRetries: 0 } : {}),
         });
-        message = cleanCommitMessage(repair.text);
+        message = cleanCommitMessage(await repair.text);
       }
       if (!isValidCommitMessage(message)) {
         throw new Error(
@@ -926,6 +940,7 @@ export function useSourceControlPanel(
   }, [
     aiUnavailableReason,
     aiBusy,
+    chatGptClientId,
     lmstudioModelId,
     mlxModelId,
     ollamaModelId,

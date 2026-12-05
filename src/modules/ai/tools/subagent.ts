@@ -1,4 +1,4 @@
-import { tool } from "ai";
+import { tool, type LanguageModel } from "ai";
 import { z } from "zod";
 import { runSubagent } from "../agents/runSubagent";
 import { SUBAGENTS, type SubagentType } from "../agents/registry";
@@ -7,7 +7,7 @@ import type { ToolContext } from "./context";
 
 const TYPE_KEYS = Object.keys(SUBAGENTS) as [SubagentType, ...SubagentType[]];
 
-export function buildSubagentTools(ctx: ToolContext) {
+export function buildSubagentTools(ctx: ToolContext, chatGptPlanModel?: LanguageModel) {
   return {
     run_subagent: tool({
       description: `Spawn an isolated subagent with its own restricted toolset and a fresh message history. Use when you need to delegate a self-contained read-only investigation (large search, code review, security audit) without polluting your own context. The subagent returns a single text summary; pick a 'type' that matches its job.
@@ -37,6 +37,7 @@ Auto-executes (no approval) — subagents are read-only by design.`,
             prompt,
             keys: apiKeys,
             modelId: selectedModelId,
+            ...(chatGptPlanModel ? { chatGptPlanModel } : {}),
             toolContext: ctx,
             onStep: (label) => patchAgentMeta({ step: label }),
           });

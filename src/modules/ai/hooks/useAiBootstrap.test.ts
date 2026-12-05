@@ -79,6 +79,13 @@ vi.mock("../lib/keyring", () => ({
   getAllCustomEndpointKeys: harness.getEndpointKeys,
   hasAnyKey: () => false,
 }));
+vi.mock("../store/chatGptPlanStore", () => {
+  const state = { activeClientId: null, models: [] };
+  return {
+    useChatGptPlanStore: (select: (s: typeof state) => unknown) => select(state),
+    useChatGptPlanSync: () => {},
+  };
+});
 vi.mock("../store/chatStore", () => ({
   useChatStore: (select: (state: unknown) => unknown) =>
     select({

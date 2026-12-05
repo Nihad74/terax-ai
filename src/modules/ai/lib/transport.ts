@@ -34,6 +34,7 @@ type Deps = {
   getKeys: () => ProviderKeys;
   toolContext: ToolContext;
   getModelId: () => string;
+  getChatGptClientId?: (modelId: string) => string | null;
   getCustomInstructions: () => string;
   getAgentPersona: () => { name: string; instructions: string } | null;
   getLive: () => LiveSnapshot;
@@ -64,6 +65,10 @@ type SendOptions = {
 
 export function createContextAwareTransport(deps: Deps) {
   const run = async (options: SendOptions) => {
+    // Pin the account before asynchronous context reads. A later account
+    // switch is rejected by the native proxy instead of redirecting this turn.
+    const modelId = deps.getModelId();
+    const chatGptClientId = deps.getChatGptClientId?.(modelId);
     const live = deps.getLive();
     const projectMemory = await readTeraxMd(live.workspaceRoot);
     const envBlock = formatEnvBlock(live);
@@ -72,7 +77,8 @@ export function createContextAwareTransport(deps: Deps) {
       : options.messages;
     const result = await runAgentStream({
       keys: deps.getKeys(),
-      modelId: deps.getModelId(),
+      modelId,
+      chatGptClientId,
       customInstructions: deps.getCustomInstructions(),
       agentPersona: deps.getAgentPersona(),
       toolContext: deps.toolContext,

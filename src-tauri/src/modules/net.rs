@@ -8,7 +8,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, JavaScriptChannelId, Request, Response};
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 
 mod clients;
 mod ip;
@@ -233,7 +233,14 @@ struct StreamRequest {
     method: String,
     headers: Option<HashMap<String, String>>,
     allow_private_network: Option<bool>,
+    chat_gpt_client_id: Option<String>,
     on_event: JavaScriptChannelId,
+}
+
+const CHATGPT_RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
+
+fn is_chatgpt_plan_route(window: &str, method: &str, url: &str, allow_private: bool) -> bool {
+    window == "main" && method == "POST" && url == CHATGPT_RESPONSES_URL && !allow_private
 }
 
 #[tauri::command]
@@ -254,20 +261,46 @@ pub async fn ai_http_stream(
         method,
         headers,
         allow_private_network,
+        chat_gpt_client_id,
         on_event,
     } = serde_json::from_str(metadata).map_err(|e| e.to_string())?;
+    if chat_gpt_client_id.is_some()
+        && !is_chatgpt_plan_route(
+            window.label(),
+            &method,
+            &url,
+            allow_private_network.unwrap_or(false),
+        )
+    {
+        return Err("ChatGPT plan requests require the main window and the Responses API".into());
+    }
     let on_event = on_event.channel_on::<_, Response>(window.as_ref().clone());
     let body = request_body(request.body())?;
     let (lease, registration) = state.start(window.label(), &request_id)?;
     tauri::async_runtime::spawn(async move {
         let run = async {
-            let allow_private = allow_private_network.unwrap_or(false);
-            let parsed = validate_url(&url, allow_private)?;
-            let host = parsed.host_str().ok_or("missing host")?.to_string();
-            let safe_ips = classify_and_collect_safe_ips(&host, allow_private).await?;
-            let client = client_for(Profile::Stream, &host, &safe_ips, allow_private)?;
-            let request = build_request(&client, &method, parsed, headers, body)?;
-            let response = request.send().await.map_err(|e| e.to_string())?;
+            let response = if let Some(client_id) = chat_gpt_client_id {
+                let token =
+                    super::chatgpt_plan::access_token(window.app_handle(), &client_id).await?;
+                super::chatgpt_plan::http_client()?
+                    .post(CHATGPT_RESPONSES_URL)
+                    .bearer_auth(token)
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .header(reqwest::header::ACCEPT, "text/event-stream")
+                    .body(body.ok_or("Missing ChatGPT plan request body")?)
+                    .send()
+                    .await
+            } else {
+                let allow_private = allow_private_network.unwrap_or(false);
+                let parsed = validate_url(&url, allow_private)?;
+                let host = parsed.host_str().ok_or("missing host")?.to_string();
+                let safe_ips = classify_and_collect_safe_ips(&host, allow_private).await?;
+                let client = client_for(Profile::Stream, &host, &safe_ips, allow_private)?;
+                build_request(&client, &method, parsed, headers, body)?
+                    .send()
+                    .await
+            }
+            .map_err(|e| e.to_string())?;
             let metadata = serde_json::to_vec(&StreamHeaders {
                 status: response.status().as_u16(),
                 headers: header_map_to_strings(response.headers()),
@@ -397,6 +430,35 @@ pub async fn ai_http_ack(
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
+
+    #[test]
+    fn chatgpt_plan_credentials_only_go_to_the_public_responses_route() {
+        assert!(is_chatgpt_plan_route(
+            "main",
+            "POST",
+            CHATGPT_RESPONSES_URL,
+            false,
+        ));
+        for (window, method, url, allow_private) in [
+            ("settings", "POST", CHATGPT_RESPONSES_URL, false),
+            ("main", "GET", CHATGPT_RESPONSES_URL, false),
+            ("main", "POST", CHATGPT_RESPONSES_URL, true),
+            (
+                "main",
+                "POST",
+                "https://api.openai.com/v1/chat/completions",
+                false,
+            ),
+            (
+                "main",
+                "POST",
+                "https://api.openai.com.example.test/v1/responses",
+                false,
+            ),
+        ] {
+            assert!(!is_chatgpt_plan_route(window, method, url, allow_private));
+        }
+    }
 
     #[test]
     fn metadata_ips_classified_as_blocked() {

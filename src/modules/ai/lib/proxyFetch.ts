@@ -20,6 +20,10 @@ export function createProxyFetch(
 export const proxyFetch: typeof fetch = (input, init) =>
   proxyFetchImpl(input, init, false);
 
+export function createChatGptPlanFetch(clientId: string): typeof fetch {
+  return (input, init) => proxyFetchImpl(input, init, false, clientId);
+}
+
 async function readBody(request: Request): Promise<Uint8Array> {
   if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
@@ -60,6 +64,7 @@ async function proxyFetchImpl(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
   allowPrivateNetwork: boolean,
+  chatGptClientId?: string,
 ): Promise<Response> {
   const request = new Request(input, init);
   if (request.signal.aborted) throw makeAbortError();
@@ -216,8 +221,9 @@ async function proxyFetchImpl(
       requestId,
       url: request.url,
       method: request.method,
-      headers: Object.fromEntries(request.headers),
+      headers: chatGptClientId ? undefined : Object.fromEntries(request.headers),
       allowPrivateNetwork,
+      chatGptClientId,
       onEvent: channel,
     }).replace(
       /[^\x20-\x7e]/g,

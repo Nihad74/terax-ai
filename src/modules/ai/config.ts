@@ -1,7 +1,9 @@
 export const KEYRING_SERVICE = "terax-ai";
+export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
 export type ProviderId =
   | "openai"
+  | "chatgpt-plan"
   | "anthropic"
   | "google"
   | "xai"
@@ -32,6 +34,13 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyringAccount: "openai-api-key",
     keyPrefix: "sk-",
     consoleUrl: "https://platform.openai.com/api-keys",
+  },
+  {
+    id: "chatgpt-plan",
+    label: "ChatGPT plan",
+    keyringAccount: "",
+    keyPrefix: null,
+    consoleUrl: CHATGPT_USAGE_URL,
   },
   {
     id: "anthropic",
@@ -729,7 +738,29 @@ export const MODELS = [
   },
 ] as const satisfies readonly ModelInfo[];
 
-export type ModelId = (typeof MODELS)[number]["id"];
+export type ChatGptPlanModelId = `chatgpt-plan:${string}`;
+export type ModelId = (typeof MODELS)[number]["id"] | ChatGptPlanModelId;
+
+export function isChatGptPlanModelId(id: string): id is ChatGptPlanModelId {
+  return id.startsWith("chatgpt-plan:") && id.length > "chatgpt-plan:".length;
+}
+
+export function chatGptPlanSlug(id: ChatGptPlanModelId): string {
+  return id.slice("chatgpt-plan:".length);
+}
+
+export function getChatGptPlanModelInfo(slug: string, label = slug): ModelInfo {
+  return {
+    id: `chatgpt-plan:${slug}`,
+    provider: "chatgpt-plan",
+    label,
+    hint: "ChatGPT plan",
+    description: "Uses your ChatGPT plan",
+    capabilities: { intelligence: 3, speed: 3, cost: 5 },
+    tags: ["reasoning", "tools"],
+    supportsTemperature: false,
+  };
+}
 
 export function getCompatModelInfo(
   modelId: string,
@@ -755,19 +786,18 @@ export function resolveModel(
   endpoints: readonly CustomEndpoint[] = [],
 ): ModelInfo {
   if (isCompatModelId(modelId)) return getCompatModelInfo(modelId, endpoints);
-  const m = MODELS.find((x) => x.id === modelId);
-  if (!m) throw new Error(`Unknown model: ${modelId}`);
-  return m;
+  return getModel(modelId as ModelId);
 }
 
 export function getModel(id: ModelId): ModelInfo {
+  if (isChatGptPlanModelId(id)) return getChatGptPlanModelInfo(chatGptPlanSlug(id));
   const m = MODELS.find((x) => x.id === id);
   if (!m) throw new Error(`Unknown model: ${id}`);
   return m;
 }
 
 export function isKnownModelId(id: string): id is ModelId {
-  return MODELS.some((x) => x.id === id);
+  return isChatGptPlanModelId(id) || MODELS.some((x) => x.id === id);
 }
 
 const FREEFORM_PROVIDERS: ReadonlySet<ProviderId> = new Set([
@@ -790,6 +820,7 @@ export function modelSupportsTemperature(
   provider: ProviderId,
   modelId: string,
 ): boolean {
+  if (provider === "chatgpt-plan") return false;
   const model: ModelInfo | undefined = MODELS.find(
     (m) => m.provider === provider && m.id === modelId,
   );
@@ -878,6 +909,9 @@ export function getModelContextLimit(
   compatOverride?: number,
 ): number {
   if (!modelId) return 128_000;
+  if (isChatGptPlanModelId(modelId)) {
+    return MODEL_CONTEXT_LIMITS[chatGptPlanSlug(modelId)] ?? 128_000;
+  }
   if (isCompatModelId(modelId)) return compatOverride ?? 128_000;
   if (modelId === "openai-compatible-custom" && compatOverride)
     return compatOverride;
@@ -954,8 +988,9 @@ export function estimateCost(
   );
 }
 
-/** Providers that do not require an API key (local servers, key-optional). */
+/** Providers that do not require an API key. */
 const KEYLESS_PROVIDERS: readonly ProviderId[] = [
+  "chatgpt-plan",
   "lmstudio",
   "mlx",
   "ollama",

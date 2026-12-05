@@ -1,11 +1,18 @@
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { usePresence } from "@/lib/usePresence";
+import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { CHATGPT_USAGE_URL, isChatGptPlanModelId } from "../config";
 import { useWorkspaceFiles } from "../hooks/useWorkspaceFiles";
 import { useComposer } from "../lib/composer";
 import { SLASH_COMMANDS } from "../lib/slashCommands";
+import { useChatGptPlanStore } from "../store/chatGptPlanStore";
+import { chatGptPlanClientForModel, useChatGptPlanLimits } from "../store/chatGptPlanUsage";
 import { useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
 import { AgentSwitcher } from "./AgentSwitcher";
@@ -56,6 +63,40 @@ function detectFileTrigger(value: string, caret: number): FileTrigger | null {
     if (/\s/.test(ch)) return null;
   }
   return null;
+}
+
+function ChatGptPlanUsage() {
+  const selected = useChatStore((s) => s.selectedModelId);
+  const clientId = useChatGptPlanStore((state) => chatGptPlanClientForModel(selected, state));
+  const limited = useChatGptPlanLimits((s) => !!clientId && s.limited.has(clientId));
+  const setLimited = useChatGptPlanLimits((s) => s.setLimited);
+  if (!isChatGptPlanModelId(selected)) return null;
+  if (!clientId) {
+    return (
+      <Button size="xs" variant="ghost" onClick={() => void openSettingsWindow("models")}>
+        Check ChatGPT models
+      </Button>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground" aria-live="polite">
+      <span>{limited ? "ChatGPT usage limit reached" : "Using ChatGPT plan"}</span>
+      <Button
+        size="xs"
+        variant={limited ? "outline" : "ghost"}
+        onClick={() => void openUrl(CHATGPT_USAGE_URL).catch(() => {
+          toast.error("Could not open ChatGPT usage settings");
+        })}
+      >
+        Manage usage
+      </Button>
+      {limited && (
+        <Button size="xs" variant="ghost" onClick={() => setLimited(clientId, false)}>
+          Enable retry
+        </Button>
+      )}
+    </div>
+  );
 }
 
 export function AiComposerInput() {
@@ -207,6 +248,7 @@ export function AiComposerInput() {
 
   return (
     <>
+      <ChatGptPlanUsage />
       <Popover open={pickerOpen}>
         <PopoverAnchor asChild>
           <div className="flex items-start gap-2">

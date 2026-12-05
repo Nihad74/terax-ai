@@ -36,7 +36,7 @@
 
 ---
 
-Terax is a lightweight open-source terminal-first AI-native development environment (ADE) built on Tauri 2 + Rust and React 19. A native PTY backend with a WebGL renderer, an agentic AI side-panel that runs against your own keys or fully local models, plus a code editor, file explorer, source control with a git graph, and a web preview pane built in. About 7-8 MB on disk. No telemetry. No account.
+Terax is a lightweight open-source terminal-first AI-native development environment (ADE) built on Tauri 2 + Rust and React 19. A native PTY backend with a WebGL renderer, an agentic AI side-panel that uses a ChatGPT plan, your own API keys, or fully local models, plus a code editor, file explorer, source control with a git graph, and a web preview pane built in. About 7-8 MB on disk. No telemetry. No Terax account required.
 
 > [!NOTE]
 > Over the past few months, most of my development time went into building [Zephium](https://zephium.app), a new browser-native work environment rebuilt for humans and agents.
@@ -119,6 +119,8 @@ Terax is a lightweight open-source terminal-first AI-native development environm
 - **Composer:** prompt snippets via `#handle`, files via `@path`, voice input, attach-to-agent from explorer or selection
 - **Custom agents** with their own system prompt and tool subset
 - **Plan mode** for multi-step work, generates and confirms before doing
+
+To use an eligible ChatGPT plan in the built-in AI panel, open **Settings → Models → Continue with ChatGPT**. Finish sign-in in your browser, then pick a model under **ChatGPT plan**. Requests for these models use your ChatGPT plan or credits, never an OpenAI API key. Manage limits in [ChatGPT usage settings](https://chatgpt.com/settings/usage). Voice transcription still uses its own provider.
 
 To use a Claude subscription without an API key, install [Claude Code](https://code.claude.com/docs/en/setup), then choose **New tab → Agents → Claude → Sign in to Claude Code**. Finish sign-in in your browser and launch Claude from the same menu. This authorizes Claude Code in the terminal; Terax's built-in Anthropic provider still uses an API key.
 

@@ -4866,6 +4866,7 @@ dependencies = [
 name = "terax"
 version = "0.9.0"
 dependencies = [
+ "base64 0.22.1",
  "block2",
  "bytes",
  "dirs 7.0.0",
@@ -4892,10 +4893,12 @@ dependencies = [
  "proptest",
  "regex",
  "reqwest",
+ "ring",
  "rustls",
  "serde",
  "serde_json",
  "shared_child",
+ "subtle",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -4913,6 +4916,8 @@ dependencies = [
  "terax-control-protocol",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
+ "url",
+ "uuid",
  "wasmparser",
  "which",
  "window-vibrancy",

@@ -1,3 +1,5 @@
+import type { LanguageModel } from "ai";
+import type { ToolContext } from "./context";
 import { buildManagedAgentTools } from "./agent";
 import { buildEditTools } from "./edit";
 import { buildFsTools } from "./fs";
@@ -28,13 +30,16 @@ export { resolvePath, type ToolContext } from "./context";
  * active terminal's cwd (provided via `getCwd`); it should not invent paths
  * outside that.
  */
-export function buildTools(ctx: import("./context").ToolContext) {
+export function buildTools(
+  ctx: ToolContext,
+  chatGptPlanModel?: LanguageModel,
+) {
   return {
     ...buildFsTools(ctx),
     ...buildEditTools(ctx),
     ...buildSearchTools(ctx),
     ...buildShellTools(ctx),
-    ...buildSubagentTools(ctx),
+    ...buildSubagentTools(ctx, chatGptPlanModel),
     ...buildTerminalTools(ctx),
     ...buildTodoTools(ctx),
     ...buildManagedAgentTools(ctx),

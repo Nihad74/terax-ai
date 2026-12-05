@@ -1,4 +1,4 @@
-import { generateText, stepCountIs } from "ai";
+import { generateText, stepCountIs, streamText, type LanguageModel } from "ai";
 import { getModel, type ModelId } from "../config";
 import { buildLanguageModel } from "../lib/agent";
 import type { ProviderKeys } from "../lib/keyring";
@@ -14,6 +14,7 @@ type Args = {
   prompt: string;
   keys: ProviderKeys;
   modelId: string;
+  chatGptPlanModel?: LanguageModel;
   toolContext: ToolContext;
   lmstudioBaseURL?: string;
   onStep?: (label: string) => void;
@@ -30,6 +31,7 @@ export async function runSubagent({
   prompt,
   keys,
   modelId,
+  chatGptPlanModel,
   toolContext,
   lmstudioBaseURL,
   onStep,
@@ -46,7 +48,7 @@ export async function runSubagent({
     if (t in readOnly) tools[t] = readOnly[t];
   }
 
-  const model = await buildLanguageModel(
+  const model = chatGptPlanModel ?? await buildLanguageModel(
     getModel(modelId as ModelId).provider,
     keys,
     getModel(modelId as ModelId).id,
@@ -54,11 +56,13 @@ export async function runSubagent({
   );
 
   const start = Date.now();
-  const result = await generateText({
+  const generate = chatGptPlanModel ? streamText : generateText;
+  const result = await generate({
     model,
     system: def.systemPrompt,
     prompt,
     tools: tools as Parameters<typeof generateText>[0]["tools"],
+    ...(chatGptPlanModel ? { maxRetries: 0 } : {}),
     stopWhen: stepCountIs(SUBAGENT_MAX_STEPS),
     onStepFinish: (step) => {
       if (!onStep) return;
@@ -68,8 +72,8 @@ export async function runSubagent({
   });
 
   return {
-    summary: result.text || "(no output)",
-    stepCount: result.steps?.length ?? 0,
+    summary: (await result.text) || "(no output)",
+    stepCount: (await result.steps).length,
     durationMs: Date.now() - start,
   };
 }

@@ -94,3 +94,33 @@ it("keeps the captured workspace when it changes during canonicalization", async
     { kind: "local" },
   );
 });
+
+it("keeps a turn bound to the ChatGPT account selected before project memory resolves", async () => {
+  vi.resetAllMocks();
+  runAgentStream.mockResolvedValue({ toUIMessageStream: () => null });
+  let clientId = "oaiapp_first";
+  native.canonicalize.mockImplementation(async () => {
+    clientId = "oaiapp_second";
+    return "/repo/TERAX.md";
+  });
+  native.readProjectMemory.mockResolvedValue("workspace instructions");
+  await createContextAwareTransport({
+    getKeys: () => ({}) as ProviderKeys,
+    toolContext: {} as ToolContext,
+    getModelId: () => "chatgpt-plan:gpt-6.2-sol",
+    getChatGptClientId: () => clientId,
+    getCustomInstructions: () => "",
+    getAgentPersona: () => null,
+    getLive: () => ({
+      cwd: "/repo",
+      workspaceRoot: "/repo",
+      terminalPrivate: false,
+      activeFile: null,
+    }),
+  }).sendMessages({ messages: [] });
+  expect(runAgentStream).toHaveBeenCalledWith(expect.objectContaining({
+    modelId: "chatgpt-plan:gpt-6.2-sol",
+    chatGptClientId: "oaiapp_first",
+    projectMemory: "workspace instructions",
+  }));
+});

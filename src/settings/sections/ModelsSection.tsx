@@ -22,9 +22,11 @@ import {
   compatModelIdForEndpoint,
   DEFAULT_MODEL_ID,
   getAutocompleteEligibleModels,
+  getChatGptPlanModelInfo,
   getCompatModelInfo,
   getModel,
   getProvider,
+  isChatGptPlanModelId,
   isCompatModelId,
   MODELS,
   type ModelId,
@@ -46,6 +48,7 @@ import {
   setKey,
 } from "@/modules/ai/lib/keyring";
 import { useChatStore } from "@/modules/ai/store/chatStore";
+import { useChatGptPlanStore } from "@/modules/ai/store/chatGptPlanStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
   type AutocompleteTrigger,
@@ -87,11 +90,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ChatGptPlanCard } from "../components/ChatGptPlanCard";
 import { ProviderIcon } from "../components/ProviderIcon";
 import { ProviderKeyCard } from "../components/ProviderKeyCard";
 import { SectionHeader } from "../components/SectionHeader";
 
 type KeysMap = Record<ProviderId, string | null>;
+
+const OTHER_PROVIDERS = PROVIDERS.filter((p) => p.id !== "chatgpt-plan");
 
 const isLocalProvider = (id: ProviderId): boolean => !providerNeedsKey(id);
 
@@ -336,14 +342,14 @@ export function ModelsSection() {
   }
 
   const configuredIds = new Set(
-    PROVIDERS.filter((p) => isConfigured(p.id)).map((p) => p.id),
+    OTHER_PROVIDERS.filter((p) => isConfigured(p.id)).map((p) => p.id),
   );
   const visibleIds = new Set<ProviderId>(configuredIds);
   for (const id of adding) visibleIds.add(id);
-  const visibleProviders = PROVIDERS.filter(
+  const visibleProviders = OTHER_PROVIDERS.filter(
     (p) => p.id !== "openai-compatible" && visibleIds.has(p.id),
   );
-  const addableProviders = PROVIDERS.filter(
+  const addableProviders = OTHER_PROVIDERS.filter(
     (p) => p.id !== "openai-compatible" && !visibleIds.has(p.id),
   );
 
@@ -377,7 +383,7 @@ export function ModelsSection() {
     <div className="flex flex-col gap-7">
       <SectionHeader
         title="Models"
-        description="Connect the providers you use. Keys live in your OS keychain and are used only by Terax."
+        description="Connect your ChatGPT plan or other AI providers. Terax stores API keys in your OS keychain."
       />
 
       <DefaultsBlock
@@ -389,9 +395,11 @@ export function ModelsSection() {
 
       <VoiceBlock />
 
+      <ChatGptPlanCard />
+
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
-          <Label>Providers</Label>
+          <Label>Other providers</Label>
           <AddProviderMenu
             providers={addableProviders}
             onAdd={addProvider}
@@ -402,7 +410,7 @@ export function ModelsSection() {
         {visibleProviders.length === 0 && customEndpoints.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border/60 bg-card/40 px-4 py-8 text-center">
             <p className="text-[12px] text-muted-foreground">
-              No providers connected yet.
+              No other providers connected yet.
             </p>
             <p className="mt-0.5 text-[10.5px] text-muted-foreground/70">
               Click "Add provider" to connect a cloud or local model source.
@@ -602,8 +610,19 @@ function DefaultModelPicker({
   defaultModel: ModelId;
   configuredIds: Set<ProviderId>;
 }) {
-  const m = getModel(defaultModel);
-  const hasAny = configuredIds.size > 0;
+  const catalog = useChatGptPlanStore((state) => state.models);
+  const planModels = useMemo(
+    () =>
+      catalog.map(({ slug, displayName }) =>
+        getChatGptPlanModelInfo(slug, displayName),
+      ),
+    [catalog],
+  );
+  const planModel = isChatGptPlanModelId(defaultModel)
+    ? planModels.find((model) => model.id === defaultModel)
+    : undefined;
+  const m = planModel ?? getModel(defaultModel);
+  const hasAny = configuredIds.size > 0 || planModels.length > 0;
 
   return (
     <DropdownMenu>
@@ -634,8 +653,12 @@ function DefaultModelPicker({
         className="min-w-70 p-1"
       >
         <div className="max-h-72 overflow-y-auto overscroll-contain pr-1">
-          {PROVIDERS.filter((p) => configuredIds.has(p.id)).map((p) => {
-            const models = MODELS.filter((x) => x.provider === p.id);
+          {PROVIDERS.map((p) => {
+            if (p.id !== "chatgpt-plan" && !configuredIds.has(p.id)) return null;
+            const models =
+              p.id === "chatgpt-plan"
+                ? planModels
+                : MODELS.filter((x) => x.provider === p.id);
             if (models.length === 0) return null;
             return (
               <div key={p.id} className="px-1 pt-1.5 first:pt-1">

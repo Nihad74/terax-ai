@@ -3,7 +3,7 @@ pub mod modules;
 #[cfg(target_os = "macos")]
 use modules::app_menu;
 use modules::{
-    agent, control, fs, git, history, lsp, net, pty, secrets, shell, vibrancy, workspace,
+    agent, chatgpt_plan, control, fs, git, history, lsp, net, pty, secrets, shell, vibrancy, workspace,
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -223,6 +223,9 @@ pub fn run() {
                 if let Some(state) = webview.try_state::<net::AiStreamState>() {
                     state.cancel_window(webview.window().label());
                 }
+                if let Some(state) = webview.try_state::<chatgpt_plan::PlanState>() {
+                    state.cancel_login(webview.label());
+                }
                 if let Some(state) = webview.try_state::<pty::PtyState>() {
                     state.reset_webview(webview.label());
                 }
@@ -259,6 +262,7 @@ pub fn run() {
         })
         .manage(pty::PtyState::default())
         .manage(net::AiStreamState::default())
+        .manage(chatgpt_plan::PlanState::default())
         .manage(modules::ai_sessions::SessionFilesState::default())
         .manage(modules::window_presentation::WindowPresentationState::default())
         .manage(control_state)
@@ -403,6 +407,12 @@ pub fn run() {
             secrets::secrets_set,
             secrets::secrets_delete,
             secrets::secrets_get_all,
+            chatgpt_plan::chatgpt_plan_accounts,
+            chatgpt_plan::chatgpt_plan_login,
+            chatgpt_plan::chatgpt_plan_cancel_login,
+            chatgpt_plan::chatgpt_plan_select,
+            chatgpt_plan::chatgpt_plan_logout,
+            chatgpt_plan::chatgpt_plan_models,
             net::lm_ping,
             net::ai_http_stream,
             net::ai_http_cancel,
@@ -438,6 +448,9 @@ pub fn run() {
                     if let Some(grants) = app.try_state::<fs::assets::AssetGrants>() { grants.revoke_owner(&label); }
                     if let Some(state) = app.try_state::<net::AiStreamState>() {
                         state.cancel_window(&label);
+                    }
+                    if let Some(state) = app.try_state::<chatgpt_plan::PlanState>() {
+                        state.cancel_login(&label);
                     }
                     if let Some(state) = app.try_state::<pty::PtyState>() {
                         state.destroy_webview(&label);

@@ -3,12 +3,14 @@ import { toast } from "sonner";
 import { firePendingReviewForSession } from "@/modules/agents/lib/review";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { onKeysChanged } from "@/modules/settings/store";
+import { chatGptPlanSlug, isChatGptPlanModelId } from "../config";
 import {
   getAllCustomEndpointKeys,
   getAllKeys,
   hasAnyKey,
 } from "../lib/keyring";
 import { useAgentsStore } from "../store/agentsStore";
+import { useChatGptPlanStore, useChatGptPlanSync } from "../store/chatGptPlanStore";
 import { useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
 
@@ -22,6 +24,10 @@ export function useAiBootstrap(): {
   hasComposer: boolean;
   keysLoaded: boolean;
 } {
+  useChatGptPlanSync();
+  const planClientId = useChatGptPlanStore((s) => s.activeClientId);
+  const planModels = useChatGptPlanStore((s) => s.models);
+  const selectedModelId = useChatStore((s) => s.selectedModelId);
   const apiKeys = useChatStore((s) => s.apiKeys);
   const setApiKeys = useChatStore((s) => s.setApiKeys);
   const setCustomEndpointKeys = useChatStore((s) => s.setCustomEndpointKeys);
@@ -55,7 +61,8 @@ export function useAiBootstrap(): {
     customEndpoints.some(
       (e) => e.baseURL.trim().length > 0 && e.modelId.trim().length > 0,
     );
-  const hasComposer = hasAnyKey(apiKeys) || hasLocalModel;
+  const hasOtherProvider = hasAnyKey(apiKeys) || hasLocalModel;
+  const hasComposer = hasOtherProvider || !!planClientId;
 
   const prefsHydrated = usePreferencesStore((s) => s.hydrated);
   const [keysLoaded, setKeysLoaded] = useState(false);
@@ -110,6 +117,16 @@ export function useAiBootstrap(): {
     if (!prefsHydrated) return;
     setSelectedModelId(prefDefaultModel);
   }, [prefsHydrated, prefDefaultModel, setSelectedModelId]);
+  useEffect(() => {
+    if (!prefsHydrated || !keysLoaded || !planModels.length) return;
+    if (isChatGptPlanModelId(selectedModelId)) {
+      const slug = chatGptPlanSlug(selectedModelId);
+      if (planModels.some((model) => model.slug === slug)) return;
+    } else if (hasOtherProvider) {
+      return;
+    }
+    setSelectedModelId(`chatgpt-plan:${planModels[0].slug}`);
+  }, [hasOtherProvider, keysLoaded, planModels, prefsHydrated, selectedModelId, setSelectedModelId]);
 
   useEffect(() => {
     void hydrateSessions().catch((error: unknown) => {
