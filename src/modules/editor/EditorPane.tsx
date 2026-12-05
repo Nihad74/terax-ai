@@ -17,6 +17,7 @@ import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
 import { useAssetGrant } from "@/lib/useAssetGrant";
+import { cn } from "@/lib/utils";
 import CodeMirror, { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import {
   forwardRef,
@@ -591,7 +592,13 @@ export const EditorPane = memo(
           </div>
         );
         return (
-          <div className="flex h-full min-h-0 flex-col items-center justify-center bg-background p-4 overflow-auto">
+          <div
+            className={cn(
+              "flex h-full min-h-0 flex-col items-center justify-center bg-background p-4 overflow-auto",
+              // WebKit's PDF hit testing does not account for inherited CSS zoom.
+              isPdf && "zoom-exempt",
+            )}
+          >
             {isImage && (
               <img
                 src={assetUrl}
