@@ -91,6 +91,7 @@ export function AgentLauncherPanel({ onBack, onLaunch }: Props) {
     const next = persist(agentId, command);
     if (!next) return;
     onLaunch({
+      kind: "launch",
       agent: agentId,
       command: next[agentId],
       instances,
@@ -158,6 +159,23 @@ export function AgentLauncherPanel({ onBack, onLaunch }: Props) {
           );
         })}
       </div>
+
+      {agentId === "claude" && (
+        <div className="mt-2 flex items-center justify-between gap-2 px-1">
+          <p className="text-[10px] text-muted-foreground">
+            Use your subscription in Claude Code.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!hydrated}
+            onClick={() => onLaunch({ kind: "sign-in", agent: "claude" })}
+          >
+            Sign in to Claude Code
+          </Button>
+        </div>
+      )}
 
       <fieldset className="mt-3">
         <legend className="mb-1.5 text-[11px] font-medium text-muted-foreground">

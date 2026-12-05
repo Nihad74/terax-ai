@@ -120,6 +120,8 @@ Terax is a lightweight open-source terminal-first AI-native development environm
 - **Custom agents** with their own system prompt and tool subset
 - **Plan mode** for multi-step work, generates and confirms before doing
 
+To use a Claude subscription without an API key, install [Claude Code](https://code.claude.com/docs/en/setup), then choose **New tab → Agents → Claude → Sign in to Claude Code**. Finish sign-in in your browser and launch Claude from the same menu. This authorizes Claude Code in the terminal; Terax's built-in Anthropic provider still uses an API key.
+
 ## Install
 
 Latest installers are on the [Releases](https://github.com/crynta/terax-ai/releases/latest) page. Terax auto-updates from there.

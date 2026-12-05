@@ -43,11 +43,14 @@ export type AgentLauncherId = (typeof AGENT_LAUNCHERS)[number]["id"];
 export type AgentInstanceCount = 1 | 2 | 3 | 4;
 export type AgentLaunchCommands = Record<AgentLauncherId, string>;
 
-export type AgentLaunchRequest = {
-  agent: AgentLauncherId;
-  command: string;
-  instances: AgentInstanceCount;
-};
+export type AgentLaunchRequest =
+  | {
+      kind: "launch";
+      agent: AgentLauncherId;
+      command: string;
+      instances: AgentInstanceCount;
+    }
+  | { kind: "sign-in"; agent: "claude" };
 
 export const DEFAULT_AGENT_LAUNCH_COMMANDS: AgentLaunchCommands =
   Object.fromEntries(

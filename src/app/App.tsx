@@ -621,6 +621,19 @@ export default function App() {
 
   const launchAgentGroup = useCallback(
     (request: AgentLaunchRequest) => {
+      if (request.kind === "sign-in") {
+        const { leafId } = newAgentTab(
+          inheritedCwdForNewTab(),
+          "Claude Code sign-in",
+        );
+        void whenSessionReady(leafId).then(() => {
+          if (!writeToSession(leafId, "claude auth login --claudeai\r")) {
+            toast.error("Claude Code sign-in terminal closed before launch");
+          }
+        });
+        return;
+      }
+
       const command = validateAgentLaunchCommand(request.command);
       if (!command.ok) return;
       const launcher = findAgentLauncher(request.agent);
@@ -655,7 +668,7 @@ export default function App() {
         })();
       }
     },
-    [inheritedCwdForNewTab, newAgentGroupTab],
+    [inheritedCwdForNewTab, newAgentGroupTab, newAgentTab],
   );
 
   const sendCd = useCallback(
